@@ -1,0 +1,58 @@
+{
+  "GET /gtfs_agencies/list?date_from=2026-12-17&date_to=2026-12-17&limit=500": {
+    "file": "gtfs_agencies-list-8e3e658b0b.json",
+    "status": 200
+  },
+  "GET /gtfs_ride_stops/list?arrival_time_from=2026-12-16T21%3A40%3A00.000Z&arrival_time_to=2026-12-16T23%3A24%3A15.000Z&gtfs_ride_ids=166729025&limit=150&order_by=stop_sequence%20asc": {
+    "file": "gtfs_ride_stops-list-cfa2d9da9c.json",
+    "status": 200
+  },
+  "GET /gtfs_rides_agg/group_by?date_from=2026-12-17&date_to=2026-12-17&group_by=gtfs_route_hour": {
+    "file": "gtfs_rides_agg-group_by-9cd23d0e6d.json",
+    "status": 200
+  },
+  "GET /gtfs_rides_agg/group_by?date_from=2026-12-17&date_to=2026-12-17&group_by=operator_ref": {
+    "file": "gtfs_rides_agg-group_by-a8877dcdb4.json",
+    "status": 200
+  },
+  "GET /gtfs_rides/get?id=166729025": {
+    "file": "gtfs_rides-get-17c74e5f7e.json",
+    "status": 200
+  },
+  "GET /gtfs_rides/list?gtfs_route__date_from=2026-12-17&gtfs_route__date_to=2026-12-17&gtfs_route__line_refs=7020&gtfs_route__operator_refs=3&limit=20&order_by=start_time%20asc": {
+    "file": "gtfs_rides-list-767e81a134.json",
+    "status": 200
+  },
+  "GET /gtfs_rides/list?gtfs_route_id=10107713&limit=50&order_by=start_time%20asc": {
+    "file": "gtfs_rides-list-b9c9aa3502.json",
+    "status": 200
+  },
+  "GET /gtfs_routes/get?id=10107713": {
+    "file": "gtfs_routes-get-add1ef4c9c.json",
+    "status": 200
+  },
+  "GET /gtfs_routes/list?date_from=2026-12-17&date_to=2026-12-17&limit=30&operator_refs=3&order_by=id%20asc&route_short_name=480": {
+    "file": "gtfs_routes-list-b8f2d97592.json",
+    "status": 200
+  },
+  "GET /gtfs_stops/get?id=51218316": {
+    "file": "gtfs_stops-get-e3c3b50c14.json",
+    "status": 200
+  },
+  "GET /gtfs_stops/list?city=%D7%AA%D7%9C%20%D7%90%D7%91%D7%99%D7%91%20%D7%99%D7%A4%D7%95&date_from=2026-12-17&date_to=2026-12-17&limit=30": {
+    "file": "gtfs_stops-list-1f8b68452a.json",
+    "status": 200
+  },
+  "GET /gtfs_stops/list?code=20740&date_from=2026-12-17&date_to=2026-12-17&limit=20": {
+    "file": "gtfs_stops-list-a8fffc6b16.json",
+    "status": 200
+  },
+  "GET /rides_execution/list?date_from=2026-12-17&date_to=2026-12-17&limit=500&line_ref=7020&operator_ref=3": {
+    "file": "rides_execution-list-0a73c8d896.json",
+    "status": 200
+  },
+  "GET /siri_vehicle_locations/list?limit=25&order_by=recorded_at_time%20desc&recorded_at_time_from=2026-12-18T07%3A30%3A00.000Z&recorded_at_time_to=2026-12-18T07%3A45%3A00.000Z&siri_routes__operator_ref=5": {
+    "file": "siri_vehicle_locations-list-40184de754.json",
+    "status": 200
+  }
+}
