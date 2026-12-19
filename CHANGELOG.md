@@ -2,6 +2,14 @@
 
 All notable changes to `il-transit-mcp` will be documented in this file.
 
+## [0.2.0] - 2026-12-19
+
+### Added
+- **`find_nearby_stops`**: geo-search for Israeli transit stops around (`lat`, `lon`) within `radius_m` (default 500, 50–2000), optional `date` and `limit` (default 20, max 50). Pages through the day's `/gtfs_stops/list` (10,000 rows per page, cached for 24h), pre-filters with a lat/lon bounding box, deduplicates identical (`code`, `lat`, `lon`) records, keeps stops whose exact Haversine distance is ≤ `radius_m`, and returns them nearest-first with `distance_m` and estimated `walk_minutes` (80 m/min).
+- **`get_stop_schedule`**: scheduled GTFS departures at a stop by 5-digit `code` or `gtfs_stop_id` within a bounded Israel-time window (`date`, `from_time` default 06:00, `to_time` or `hours` default 2, max 6h). Queries `/gtfs_ride_stops/list` with `gtfs_stop__code` + `arrival_time_from/to`, which covers every GTFS stop id sharing the code and returns ride/route metadata inline. Excludes drop-off-only visits (`pickup_type=1`) unless `include_drop_off_only` is true, and adds a per-line departure summary.
+- New geo/time helpers (`haversineMeters`, `boundingBox`, `israelLocalToUtc`, `resolveTimeWindow`) exported from the package entry point.
+- Recorded live Stride fixtures for the new tools; offline Vitest suite grows from 70 to 91 tests.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

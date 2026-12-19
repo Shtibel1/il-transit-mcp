@@ -7,6 +7,14 @@
     "file": "gtfs_ride_stops-list-cfa2d9da9c.json",
     "status": 200
   },
+  "GET /gtfs_ride_stops/list?arrival_time_from=2026-12-17T04%3A00%3A00.000Z&arrival_time_to=2026-12-17T06%3A00%3A00.000Z&gtfs_stop__code=20740&limit=5000&order_by=arrival_time%20asc": {
+    "file": "gtfs_ride_stops-list-5717a8fe62.json",
+    "status": 200
+  },
+  "GET /gtfs_ride_stops/list?arrival_time_from=2026-12-17T05%3A00%3A00.000Z&arrival_time_to=2026-12-17T07%3A00%3A00.000Z&gtfs_stop__code=20740&limit=5000&order_by=arrival_time%20asc": {
+    "file": "gtfs_ride_stops-list-b49788fff5.json",
+    "status": 200
+  },
   "GET /gtfs_rides_agg/group_by?date_from=2026-12-17&date_to=2026-12-17&group_by=gtfs_route_hour": {
     "file": "gtfs_rides_agg-group_by-9cd23d0e6d.json",
     "status": 200
@@ -45,6 +53,26 @@
   },
   "GET /gtfs_stops/list?code=20740&date_from=2026-12-17&date_to=2026-12-17&limit=20": {
     "file": "gtfs_stops-list-a8fffc6b16.json",
+    "status": 200
+  },
+  "GET /gtfs_stops/list?code=20740&date_from=2026-12-17&date_to=2026-12-17&limit=50": {
+    "file": "gtfs_stops-list-72cef19935.json",
+    "status": 200
+  },
+  "GET /gtfs_stops/list?date_from=2026-12-17&date_to=2026-12-17&limit=10000&offset=0": {
+    "file": "gtfs_stops-list-6707389d62.json",
+    "status": 200
+  },
+  "GET /gtfs_stops/list?date_from=2026-12-17&date_to=2026-12-17&limit=10000&offset=10000": {
+    "file": "gtfs_stops-list-6092059b7f.json",
+    "status": 200
+  },
+  "GET /gtfs_stops/list?date_from=2026-12-17&date_to=2026-12-17&limit=10000&offset=20000": {
+    "file": "gtfs_stops-list-cd2b4010be.json",
+    "status": 200
+  },
+  "GET /gtfs_stops/list?date_from=2026-12-17&date_to=2026-12-17&limit=10000&offset=30000": {
+    "file": "gtfs_stops-list-b9c8d7e1e2.json",
     "status": 200
   },
   "GET /rides_execution/list?date_from=2026-12-17&date_to=2026-12-17&limit=500&line_ref=7020&operator_ref=3": {

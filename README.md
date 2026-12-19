@@ -9,7 +9,7 @@
 [![MCP](https://img.shields.io/badge/Model_Context_Protocol-server-4f46e5)](https://modelcontextprotocol.io)
 ![Data](https://img.shields.io/badge/data-Open_Bus_Stride-0284c7)
 
-**Israeli public transit for any MCP client: search GTFS routes, stops, and schedules, query real-time SIRI GPS vehicle locations, and analyze planned-vs-actual bus reliability, delays, and ghost buses — powered by the public Open Bus Stride API.**
+**Israeli public transit for any MCP client: search GTFS routes, stops, and schedules, find nearby stops, list departures at a stop, query real-time SIRI GPS vehicle locations, and analyze planned-vs-actual bus reliability, delays, and ghost buses — powered by the public Open Bus Stride API.**
 
 </div>
 
@@ -80,7 +80,9 @@ curl -fsS http://127.0.0.1:3000/healthz
 | `get_route` | Fetch full details for a `gtfs_route_id` with parsed `origin`/`destination` and `route_type_label`. |
 | `search_stops` | Search stops by 5-digit MOT stop code (`מק"ט תחנה`) or Hebrew `city` (automatically normalizing hyphens like `תל אביב - יפו` → `תל אביב יפו`), deduplicating identical `(code, lat, lon)` entries. |
 | `get_stop` | Fetch full details (name, stop code, city, lat/lon) for a `gtfs_stop_id`. |
+| `find_nearby_stops` | Find stops near (`lat`, `lon`) within `radius_m` (default 500, 50–2000) for a `date`, optional `limit` (default 20, max 50). Pre-filters by bounding box, deduplicates identical `(code, lat, lon)` records, applies an exact Haversine filter, and returns stops nearest-first with `distance_m` and `walk_minutes` (80 m/min). |
 | `get_route_rides` | List scheduled GTFS rides for a route (`gtfs_route_id` or `line_ref` + `operator_ref` + `date`) with Israel-time formatting, trip duration, and schedule summary (first/last departure, total trips, average headway in minutes). |
+| `get_stop_schedule` | Scheduled departures at a stop (`code` or `gtfs_stop_id`) in a bounded Israel-time window: `date`, `from_time` (HH:MM, default 06:00), `to_time` or `hours` (default 2, max 6). Covers all `gtfs_stop_id`s sharing the stop code, enriches each departure with line, operator, direction, origin/destination and Israel-time arrival/departure, skips drop-off-only visits unless `include_drop_off_only`, and summarizes departures per line. |
 | `get_ride_stops` | Get the ordered stop-by-stop itinerary for a `gtfs_ride_id`, sorted by `stop_sequence`, with stop names, codes, cities, coordinates, and Israel-time arrivals. Automatically derives the required `arrival_time` window via `/gtfs_rides/get` if omitted. |
 | `get_route_reliability` | Analyze planned vs. actual rides via `/rides_execution/list` for `(operator_ref, line_ref, date_from, date_to)`. Computes execution rate, ghost buses (`actual_start_time == null`), on-time (`-2` to `+5` min) / late (`> +5` min) / early (`< -2` min) counts, `avg`/`median`/`p90`/`max` delay in minutes, plus samples of worst-delayed and missing departures in Israel time. |
 | `get_operator_performance` | System-wide or grouped reliability scorecard via `/gtfs_rides_agg/group_by` (`operator_ref`, `gtfs_route_date`, `gtfs_route_hour`, or `operator_ref,line_ref`), enriched with Hebrew operator names, `execution_rate_pct`, `missing_rides`, cleaned route name arrays, and sorting by `volume` or `reliability`. |
@@ -98,6 +100,8 @@ curl -fsS http://127.0.0.1:3000/healthz
 - *"How reliable was Egged line 480 between Tel Aviv Savidor and Jerusalem yesterday? Were there any ghost buses or major delays?"*
 - *"Compare yesterday's system-wide execution rates across all Israeli bus operators — who had the highest percentage of missing rides?"*
 - *"Find bus stop 20740 in Tel Aviv and show the scheduled departures and stop-by-stop itinerary for the first morning ride on line 480."*
+- *"Which bus stops are within a 5-minute walk of Tel Aviv Savidor Center? List the closest ones with walking times."*
+- *"What buses leave from stop 20740 (Savidor platforms B) between 07:00 and 09:00, and which lines run most often?"*
 - *"Show live SIRI GPS vehicle locations for Dan (operator 5) in the last 15 minutes, including how many buses are currently moving and their average speed."*
 
 ## Israeli GTFS/SIRI notes
@@ -110,6 +114,8 @@ This server handles several Israeli GTFS / Open Bus Stride API quirks automatica
 4. **Ghost buses**: In `/rides_execution/list`, `actual_start_time: null` marks a scheduled departure that never ran.
 5. **JSON-encoded aggregate strings**: `/gtfs_rides_agg/group_by` can return `route_short_name` / `route_long_name` as JSON string arrays such as `'["480"]'` or `'["NaN"]'` — parsed and cleaned automatically.
 6. **Mandatory `arrival_time` window**: `/gtfs_ride_stops/list` requires `arrival_time_from` / `arrival_time_to`. When omitted, `get_ride_stops` resolves the ride's `start_time`..`end_time` via `/gtfs_rides/get` and pads by ±30 minutes.
+7. **No geo filter on `/gtfs_stops/list`**: Stride exposes no lat/lon parameters on `/gtfs_stops/list` (unknown parameters are silently ignored), and `limit` above 10,000 (including `limit=-1`) returns HTTP 500. `find_nearby_stops` therefore pages through the day's ~30k stops in 10,000-row pages, caches them for 24 hours, and filters locally.
+8. **Stop codes span several `gtfs_stop_id`s**: the same 5-digit stop code can map to multiple `gtfs_stop_id` records on one day, so `get_stop_schedule` filters `/gtfs_ride_stops/list` by `gtfs_stop__code` rather than a single id. Windows are converted from `Asia/Jerusalem` wall-clock time (UTC+2 winter / UTC+3 summer) to UTC.
 
 ## Development
 

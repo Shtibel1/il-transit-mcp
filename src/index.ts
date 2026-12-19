@@ -8,7 +8,24 @@ export type {
   RideStopItem,
   OperatorPerformanceRow,
   VehicleLocationItem,
+  NearbyStopItem,
+  StopScheduleItem,
+  StopScheduleLineSummary,
 } from "./lib/stride.js";
+export {
+  EARTH_RADIUS_M,
+  WALK_SPEED_M_PER_MIN,
+  haversineMeters,
+  boundingBox,
+  inBoundingBox,
+  walkMinutes,
+  israelUtcOffsetMs,
+  israelLocalToUtc,
+  parseClockTime,
+  formatClockTime,
+  resolveTimeWindow,
+} from "./lib/geo.js";
+export type { BoundingBox, TimeWindowInput, ResolvedTimeWindow } from "./lib/geo.js";
 export {
   IL_TIMEZONE,
   OPERATOR_ENGLISH_ALIASES,

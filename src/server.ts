@@ -248,6 +248,52 @@ export function createServer(options: StrideClientOptions | StrideClient = {}): 
     }) => stride.getVehicleLocations(a)),
   );
 
+  server.registerTool(
+    "find_nearby_stops",
+    {
+      title: "Find nearby transit stops",
+      description:
+        "Find Israeli public transit stops near a coordinate (lat, lon) within radius_m (default 500, 50–2000) for a date. Scans the day's GTFS stops, pre-filters by a lat/lon bounding box, deduplicates identical (code, lat, lon) records, keeps only stops whose exact Haversine distance is <= radius_m, and returns them nearest-first with distance_m and estimated walk_minutes (80 m/min). Use the returned code with get_stop_schedule.",
+      inputSchema: {
+        lat: z.number().min(29).max(34).describe("Latitude (WGS84), Israel ~29.4–33.4, e.g. 32.082918 for Tel Aviv Savidor"),
+        lon: z.number().min(34).max(36.2).describe("Longitude (WGS84), Israel ~34.2–35.9, e.g. 34.795635 for Tel Aviv Savidor"),
+        radius_m: z.number().min(50).max(2000).optional().describe("Search radius in meters (default 500, min 50, max 2000)"),
+        date: isoDate,
+        limit: z.number().int().min(1).max(50).optional().describe("Max stops to return (default 20, max 50)"),
+      },
+    },
+    safe((a: { lat: number; lon: number; radius_m?: number; date?: string; limit?: number }) => stride.findNearbyStops(a)),
+  );
+
+  server.registerTool(
+    "get_stop_schedule",
+    {
+      title: "Get scheduled departures at a stop",
+      description:
+        "List scheduled GTFS departures at a stop, identified by its 5-digit stop code or a gtfs_stop_id, within a bounded Israel-time window on a date: from_time (HH:MM, default 06:00) until to_time (HH:MM) or for a number of hours (default 2, max 6). Covers every gtfs_stop_id sharing the stop code, enriches each departure with line number, operator, direction, origin/destination and Israel-time arrival/departure, excludes drop-off-only visits (pickup_type=1) unless include_drop_off_only is true, and summarizes departures per line.",
+      inputSchema: {
+        code: positiveInt.optional().describe("5-digit MOT stop code (מק\"ט תחנה), e.g. 20740"),
+        gtfs_stop_id: positiveInt.optional().describe("GTFS stop ID from search_stops, get_stop, or find_nearby_stops (resolved to its stop code)"),
+        date: isoDate,
+        from_time: z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Expected HH:MM (24h)").optional().describe("Window start, Israel time HH:MM (default 06:00)"),
+        to_time: z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Expected HH:MM (24h)").optional().describe("Window end, Israel time HH:MM (a value <= from_time means the next day). Mutually exclusive with hours"),
+        hours: z.number().positive().max(6).optional().describe("Window length in hours from from_time (default 2, max 6)"),
+        include_drop_off_only: z.boolean().optional().describe("Include visits where passengers cannot board (pickup_type=1, e.g. terminal arrivals). Default false"),
+        limit: z.number().int().min(1).max(500).optional().describe("Max departures to return (default 100)"),
+      },
+    },
+    safe((a: {
+      code?: number;
+      gtfs_stop_id?: number;
+      date?: string;
+      from_time?: string;
+      to_time?: string;
+      hours?: number;
+      include_drop_off_only?: boolean;
+      limit?: number;
+    }) => stride.getStopSchedule(a)),
+  );
+
   // 2 MCP Resources
   server.registerResource(
     "operators",

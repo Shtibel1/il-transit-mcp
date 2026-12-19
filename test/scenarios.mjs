@@ -77,5 +77,25 @@ export const SCENARIOS = {
           limit: 25,
         }),
     },
+    {
+      name: "find_nearby_stops_savidor_500m",
+      run: (c) => c.findNearbyStops({ lat: 32.082918, lon: 34.795635, radius_m: 500, date: "2026-12-17" }),
+    },
+    {
+      name: "find_nearby_stops_jerusalem_center_300m",
+      run: (c) => c.findNearbyStops({ lat: 31.816437, lon: 35.252741, radius_m: 300, date: "2026-12-17", limit: 10 }),
+    },
+    {
+      name: "get_stop_schedule_by_code",
+      run: (c) => c.getStopSchedule({ code: 20740, date: "2026-12-17", from_time: "07:00", to_time: "09:00" }),
+    },
+    {
+      name: "get_stop_schedule_by_gtfs_stop_id",
+      run: (c) => c.getStopSchedule({ gtfs_stop_id: 51218316, from_time: "07:00", hours: 2 }),
+    },
+    {
+      name: "get_stop_schedule_default_window_include_drop_off_only",
+      run: (c) => c.getStopSchedule({ code: 20740, include_drop_off_only: true }),
+    },
   ],
 };

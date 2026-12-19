@@ -17,6 +17,14 @@ import {
   type VehicleLocationSummary,
 } from "./analytics.js";
 import { TtlCache } from "./cache.js";
+import {
+  boundingBox,
+  haversineMeters,
+  inBoundingBox,
+  resolveTimeWindow,
+  walkMinutes,
+  type BoundingBox,
+} from "./geo.js";
 
 export { VERSION };
 export const DEFAULT_BASE_URL = "https://open-bus-stride-api.hasadna.org.il";
@@ -104,6 +112,18 @@ export interface RawRideStop {
   gtfs_stop__lon: number | null;
   gtfs_stop__name: string | null;
   gtfs_stop__city: string | null;
+  gtfs_stop__date?: string | null;
+  gtfs_ride__gtfs_route_id?: number | null;
+  gtfs_ride__journey_ref?: string | null;
+  gtfs_ride__start_time?: string | null;
+  gtfs_ride__end_time?: string | null;
+  gtfs_route__line_ref?: number | null;
+  gtfs_route__operator_ref?: number | null;
+  gtfs_route__route_short_name?: string | null;
+  gtfs_route__route_long_name?: string | null;
+  gtfs_route__route_direction?: string | null;
+  gtfs_route__agency_name?: string | null;
+  gtfs_route__route_type?: string | null;
 }
 
 export interface RawRidesAggRow {
@@ -227,7 +247,58 @@ export interface VehicleLocationItem {
   distance_from_journey_start_m: number | null;
 }
 
+export interface NearbyStopItem {
+  gtfs_stop_id: number;
+  code: number;
+  name: string | null;
+  city: string | null;
+  lat: number;
+  lon: number;
+  distance_m: number;
+  walk_minutes: number;
+}
+
+export interface StopScheduleItem {
+  departure_time: string | null;
+  departure_israel_time: string | null;
+  arrival_time: string | null;
+  arrival_israel_time: string | null;
+  route_short_name: string | null;
+  operator_ref: number | null;
+  agency_name: string | null;
+  line_ref: number | null;
+  route_direction: string | null;
+  origin: string | null;
+  destination: string | null;
+  route_type_label: string;
+  gtfs_ride_id: number;
+  gtfs_route_id: number | null;
+  gtfs_stop_id: number;
+  stop_sequence: number;
+  pickup_type: number | null;
+  drop_off_type: number | null;
+}
+
+export interface StopScheduleLineSummary {
+  route_short_name: string | null;
+  operator_ref: number | null;
+  agency_name: string | null;
+  line_ref: number | null;
+  route_direction: string | null;
+  destination: string | null;
+  departures: number;
+}
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Page size for full-day /gtfs_stops/list scans (larger limits, and limit=-1, return HTTP 500 on Stride). */
+const STOPS_PAGE_SIZE = 10_000;
+const STOPS_MAX_PAGES = 20;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const NEARBY_DEFAULT_RADIUS_M = 500;
+export const NEARBY_MIN_RADIUS_M = 50;
+export const NEARBY_MAX_RADIUS_M = 2000;
 
 function assertDate(value: string, label: string): string {
   const trimmed = value.trim();
@@ -288,6 +359,7 @@ export class StrideClient {
 
   clearCache(): void {
     this.cache.clear();
+    this.stopsByDate.clear();
   }
 
   private async request<T>(
@@ -856,6 +928,283 @@ export class StrideClient {
       recorded_at_time_to: to,
       summary: computeVehicleSummary(locations),
       locations,
+    };
+  }
+
+  /**
+   * Load every GTFS stop for a date by paging /gtfs_stops/list with limit/offset.
+   * Stride's /gtfs_stops/list has no lat/lon filter parameters, so geo search is done client-side.
+   * Pages are cached individually; the assembled list is memoized per date for up to 24h.
+   */
+  private readonly stopsByDate = new Map<string, { expires: number; promise: Promise<RawStop[]> }>();
+
+  private loadStopsForDate(date: string): Promise<RawStop[]> {
+    const hit = this.stopsByDate.get(date);
+    const nowMs = this.now().getTime();
+    if (hit && hit.expires > nowMs) return hit.promise;
+    const promise = (async () => {
+      const all: RawStop[] = [];
+      for (let page = 0; page < STOPS_MAX_PAGES; page++) {
+        const chunk = await this.request<RawStop[]>(
+          "/gtfs_stops/list",
+          { date_from: date, date_to: date, limit: STOPS_PAGE_SIZE, offset: page * STOPS_PAGE_SIZE },
+          Math.max(this.defaultTtlMs, DAY_MS),
+        );
+        all.push(...chunk);
+        if (chunk.length < STOPS_PAGE_SIZE) break;
+      }
+      return all;
+    })();
+    this.stopsByDate.set(date, { expires: nowMs + DAY_MS, promise });
+    promise.catch(() => this.stopsByDate.delete(date));
+    return promise;
+  }
+
+  /** 11. Find GTFS stops within radius_m of (lat, lon), nearest first, with distance and walking estimate. */
+  async findNearbyStops(options: {
+    lat: number;
+    lon: number;
+    radius_m?: number;
+    date?: string;
+    limit?: number;
+  }): Promise<{
+    date: string;
+    query: { lat: number; lon: number; radius_m: number; limit: number };
+    bounding_box: BoundingBox;
+    stops_scanned: number;
+    total_within_radius: number;
+    total_returned: number;
+    stops: NearbyStopItem[];
+  }> {
+    const { lat, lon } = options;
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) throw new Error(`Invalid lat: expected -90..90, got ${lat}`);
+    if (!Number.isFinite(lon) || lon < -180 || lon > 180) throw new Error(`Invalid lon: expected -180..180, got ${lon}`);
+    const radius = options.radius_m ?? NEARBY_DEFAULT_RADIUS_M;
+    if (!Number.isFinite(radius) || radius < NEARBY_MIN_RADIUS_M || radius > NEARBY_MAX_RADIUS_M) {
+      throw new Error(`Invalid radius_m: expected ${NEARBY_MIN_RADIUS_M}..${NEARBY_MAX_RADIUS_M}, got ${radius}`);
+    }
+    const limit = Math.min(Math.max(Math.floor(options.limit ?? 20), 1), 50);
+    const date = options.date ? assertDate(options.date, "date") : this.defaultDate;
+    const box = boundingBox(lat, lon, radius);
+
+    const all = await this.loadStopsForDate(date);
+    const best = new Map<string, NearbyStopItem>();
+    for (const row of all) {
+      if (!Number.isFinite(row.lat) || !Number.isFinite(row.lon)) continue;
+      if (!inBoundingBox(row.lat, row.lon, box)) continue;
+      const dist = haversineMeters(lat, lon, row.lat, row.lon);
+      if (dist > radius) continue;
+      const key = `${row.code}:${row.lat.toFixed(5)}:${row.lon.toFixed(5)}`;
+      const prev = best.get(key);
+      // Keep the lowest gtfs_stop_id among identical (code, lat, lon) duplicates for stable output.
+      if (prev && prev.gtfs_stop_id <= row.id) continue;
+      best.set(key, {
+        gtfs_stop_id: row.id,
+        code: row.code,
+        name: row.name,
+        city: row.city,
+        lat: row.lat,
+        lon: row.lon,
+        distance_m: Math.round(dist),
+        walk_minutes: walkMinutes(dist),
+      });
+    }
+
+    const rawDist = (x: NearbyStopItem) => haversineMeters(lat, lon, x.lat, x.lon);
+    const matched = [...best.values()].sort(
+      (a, b) => rawDist(a) - rawDist(b) || a.code - b.code || a.gtfs_stop_id - b.gtfs_stop_id,
+    );
+    const stops = matched.slice(0, limit);
+
+    return {
+      date,
+      query: { lat, lon, radius_m: radius, limit },
+      bounding_box: box,
+      stops_scanned: all.length,
+      total_within_radius: matched.length,
+      total_returned: stops.length,
+      stops,
+    };
+  }
+
+  /** 12. Scheduled GTFS arrivals/departures at a stop (by code or gtfs_stop_id) within a bounded Israel-time window. */
+  async getStopSchedule(options: {
+    code?: number;
+    gtfs_stop_id?: number;
+    date?: string;
+    from_time?: string;
+    to_time?: string;
+    hours?: number;
+    include_drop_off_only?: boolean;
+    limit?: number;
+  }): Promise<{
+    date: string;
+    stop: {
+      code: number;
+      name: string | null;
+      city: string | null;
+      lat: number | null;
+      lon: number | null;
+      gtfs_stop_ids: number[];
+    };
+    window: {
+      from_time: string;
+      to_time: string;
+      duration_minutes: number;
+      arrival_time_from: string;
+      arrival_time_to: string;
+      from_israel_time: string | null;
+      to_israel_time: string | null;
+    };
+    total_in_window: number;
+    drop_off_only_excluded: number;
+    total_returned: number;
+    truncated: boolean;
+    lines: StopScheduleLineSummary[];
+    departures: StopScheduleItem[];
+  }> {
+    if (options.code === undefined && options.gtfs_stop_id === undefined) {
+      throw new Error("Provide a stop identifier: code (5-digit stop code) or gtfs_stop_id.");
+    }
+    const limit = Math.min(Math.max(Math.floor(options.limit ?? 100), 1), 500);
+
+    let resolved: RawStop | undefined;
+    let date: string;
+    if (options.gtfs_stop_id !== undefined) {
+      resolved = await this.request<RawStop>("/gtfs_stops/get", { id: options.gtfs_stop_id });
+      if (options.code !== undefined && options.code !== resolved.code) {
+        throw new Error(`gtfs_stop_id ${options.gtfs_stop_id} has stop code ${resolved.code}, not ${options.code}.`);
+      }
+      date = options.date ? assertDate(options.date, "date") : resolved.date;
+    } else {
+      date = options.date ? assertDate(options.date, "date") : this.defaultDate;
+    }
+    const code = options.code ?? resolved!.code;
+
+    if (!resolved || resolved.date !== date) {
+      const rows = await this.request<RawStop[]>("/gtfs_stops/list", {
+        date_from: date,
+        date_to: date,
+        code,
+        limit: 50,
+      });
+      if (rows.length === 0 && !resolved) {
+        throw new Error(`No GTFS stop with code ${code} on ${date}. Check the 5-digit stop code or date.`);
+      }
+      if (rows.length > 0) {
+        resolved = [...rows].sort((a, b) => a.id - b.id)[0];
+      }
+    }
+
+    const win = resolveTimeWindow(date, {
+      from_time: options.from_time,
+      to_time: options.to_time,
+      hours: options.hours,
+    });
+
+    // /gtfs_ride_stops/list filtered by gtfs_stop__code covers every gtfs_stop_id sharing the code on that date,
+    // and returns ride + route metadata inline (no join needed).
+    const fetchLimit = 5000;
+    const raw = await this.request<RawRideStop[]>("/gtfs_ride_stops/list", {
+      gtfs_stop__code: code,
+      arrival_time_from: win.from_utc,
+      arrival_time_to: win.to_utc,
+      limit: fetchLimit,
+      order_by: "arrival_time asc",
+    });
+
+    const fromMs = Date.parse(win.from_utc);
+    const toMs = Date.parse(win.to_utc);
+    const seen = new Set<string>();
+    const items: StopScheduleItem[] = [];
+    let dropOffOnly = 0;
+    const stopIds = new Set<number>();
+    for (const r of raw) {
+      const a = Date.parse(r.arrival_time ?? r.departure_time ?? "");
+      const t = Date.parse(r.departure_time ?? r.arrival_time ?? "");
+      // Keep events whose arrival OR departure falls inside the window (bounds inclusive).
+      const inWindow =
+        (!Number.isNaN(a) && a >= fromMs && a <= toMs) || (!Number.isNaN(t) && t >= fromMs && t <= toMs);
+      if (!inWindow) continue;
+      stopIds.add(r.gtfs_stop_id);
+      const key = `${r.gtfs_ride_id}:${r.stop_sequence}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (r.pickup_type === 1 && !options.include_drop_off_only) {
+        dropOffOnly++;
+        continue;
+      }
+      const parsed = parseRouteLongName(r.gtfs_route__route_long_name);
+      items.push({
+        departure_time: r.departure_time,
+        departure_israel_time: formatIsraelTime(r.departure_time),
+        arrival_time: r.arrival_time,
+        arrival_israel_time: formatIsraelTime(r.arrival_time),
+        route_short_name: r.gtfs_route__route_short_name ?? null,
+        operator_ref: r.gtfs_route__operator_ref ?? null,
+        agency_name: r.gtfs_route__agency_name ?? null,
+        line_ref: r.gtfs_route__line_ref ?? null,
+        route_direction: r.gtfs_route__route_direction ?? null,
+        origin: parsed.origin,
+        destination: parsed.destination,
+        route_type_label: routeTypeLabel(r.gtfs_route__route_type),
+        gtfs_ride_id: r.gtfs_ride_id,
+        gtfs_route_id: r.gtfs_ride__gtfs_route_id ?? null,
+        gtfs_stop_id: r.gtfs_stop_id,
+        stop_sequence: r.stop_sequence,
+        pickup_type: r.pickup_type,
+        drop_off_type: r.drop_off_type,
+      });
+    }
+
+    const sortKey = (x: StopScheduleItem) => Date.parse(x.departure_time ?? x.arrival_time ?? "") || 0;
+    items.sort((a, b) => sortKey(a) - sortKey(b) || a.gtfs_ride_id - b.gtfs_ride_id);
+
+    const lineMap = new Map<string, StopScheduleLineSummary>();
+    for (const it of items) {
+      const k = `${it.operator_ref}:${it.line_ref}:${it.route_direction ?? ""}`;
+      const cur = lineMap.get(k);
+      if (cur) cur.departures++;
+      else
+        lineMap.set(k, {
+          route_short_name: it.route_short_name,
+          operator_ref: it.operator_ref,
+          agency_name: it.agency_name,
+          line_ref: it.line_ref,
+          route_direction: it.route_direction,
+          destination: it.destination,
+          departures: 1,
+        });
+    }
+
+    const out = items.slice(0, limit);
+    return {
+      date,
+      stop: {
+        code,
+        name: resolved?.name ?? raw[0]?.gtfs_stop__name ?? null,
+        city: resolved?.city ?? raw[0]?.gtfs_stop__city ?? null,
+        lat: resolved?.lat ?? raw[0]?.gtfs_stop__lat ?? null,
+        lon: resolved?.lon ?? raw[0]?.gtfs_stop__lon ?? null,
+        gtfs_stop_ids: [...stopIds].sort((a, b) => a - b),
+      },
+      window: {
+        from_time: win.from_time,
+        to_time: win.to_time,
+        duration_minutes: win.duration_minutes,
+        arrival_time_from: win.from_utc,
+        arrival_time_to: win.to_utc,
+        from_israel_time: formatIsraelTime(win.from_utc),
+        to_israel_time: formatIsraelTime(win.to_utc),
+      },
+      total_in_window: items.length,
+      drop_off_only_excluded: dropOffOnly,
+      total_returned: out.length,
+      truncated: raw.length >= fetchLimit || items.length > out.length,
+      lines: [...lineMap.values()].sort(
+        (a, b) => b.departures - a.departures || (a.route_short_name ?? "").localeCompare(b.route_short_name ?? ""),
+      ),
+      departures: out,
     };
   }
 }

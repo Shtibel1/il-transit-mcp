@@ -34,16 +34,18 @@ async function callJson(client: Client, name: string, args: Record<string, unkno
 }
 
 describe("MCP server tools & resources", () => {
-  it("lists all 10 registered tools", async () => {
+  it("lists all 12 registered tools", async () => {
     const { client } = await connect();
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "find_nearby_stops",
       "get_operator_performance",
       "get_ride_stops",
       "get_route",
       "get_route_reliability",
       "get_route_rides",
       "get_stop",
+      "get_stop_schedule",
       "get_vehicle_locations",
       "list_operators",
       "search_routes",
@@ -132,6 +134,39 @@ describe("MCP server tools & resources", () => {
       limit: 25,
     });
     expect(data.summary.unique_vehicles).toBeGreaterThan(0);
+  });
+
+  it("runs find_nearby_stops tool", async () => {
+    const { client } = await connect();
+    const data = await callJson(client, "find_nearby_stops", { lat: 32.082918, lon: 34.795635, radius_m: 500, date: SCENARIOS.date });
+    expect(data.stops[0].code).toBe(20740);
+    expect(data.total_within_radius).toBe(32);
+  });
+
+  it("runs get_stop_schedule tool", async () => {
+    const { client } = await connect();
+    const data = await callJson(client, "get_stop_schedule", { code: 20740, date: SCENARIOS.date, from_time: "07:00", to_time: "09:00" });
+    expect(data.total_returned).toBe(11);
+    expect(data.departures[0].departure_israel_time).toBe("2026-12-17 07:05:00");
+  });
+
+  it("returns isError: true for invalid get_stop_schedule windows", async () => {
+    const { client } = await connect();
+    const res = await client.callTool({
+      name: "get_stop_schedule",
+      arguments: { code: 20740, date: SCENARIOS.date, from_time: "06:00", to_time: "14:00" },
+    });
+    expect(res.isError).toBe(true);
+    const missing = await client.callTool({ name: "get_stop_schedule", arguments: { date: SCENARIOS.date } });
+    expect(missing.isError).toBe(true);
+  });
+
+  it("rejects out-of-range find_nearby_stops arguments via schema validation", async () => {
+    const { client } = await connect();
+    const res = await client.callTool({ name: "find_nearby_stops", arguments: { lat: 32.08, lon: 34.79, radius_m: 5000 } });
+    expect(res.isError).toBe(true);
+    const badTime = await client.callTool({ name: "get_stop_schedule", arguments: { code: 20740, from_time: "7:00" } });
+    expect(badTime.isError).toBe(true);
   });
 
   it("reads transit://operators resource", async () => {
