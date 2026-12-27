@@ -2,6 +2,13 @@
 
 All notable changes to `il-transit-mcp` will be documented in this file.
 
+## [0.3.0] - 2026-12-27
+
+### Added
+- **`find_direct_trips`**: direct (no-transfer) scheduled rides between two stop codes in a bounded Israel-time departure window. Two `/gtfs_ride_stops/list` queries (origin window, destination window extended by `max_travel_minutes`) are joined on `gtfs_ride_id` with `stop_sequence` ordering. Boarding (`pickup_type=1`) and alighting (`drop_off_type=1`) restrictions are enforced, loop rides use the first valid origin/destination pair, and the result includes `travel_minutes`, `stops_travelled`, the fastest trip, a per-line summary (first/last departure, min/median travel time) and counts of rides excluded for boarding, alighting, direction or length, with a plain-language `note` when nothing matches.
+- `joinDirectTrips` pure join helper and `DirectTripItem` / `DirectTripLineSummary` types exported from the package entry point.
+- Recorded live Stride fixtures for Savidor → Hemed interchange, the reverse direction and an alighting-restricted stop; offline Vitest suite grows from 91 to 100 tests.
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

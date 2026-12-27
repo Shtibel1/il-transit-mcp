@@ -34,10 +34,11 @@ async function callJson(client: Client, name: string, args: Record<string, unkno
 }
 
 describe("MCP server tools & resources", () => {
-  it("lists all 12 registered tools", async () => {
+  it("lists all 13 registered tools", async () => {
     const { client } = await connect();
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "find_direct_trips",
       "find_nearby_stops",
       "get_operator_performance",
       "get_ride_stops",
@@ -148,6 +149,17 @@ describe("MCP server tools & resources", () => {
     const data = await callJson(client, "get_stop_schedule", { code: 20740, date: SCENARIOS.date, from_time: "07:00", to_time: "09:00" });
     expect(data.total_returned).toBe(11);
     expect(data.departures[0].departure_israel_time).toBe("2026-12-17 07:05:00");
+  });
+
+  it("runs find_direct_trips tool", async () => {
+    const { client } = await connect();
+    const data = await callJson(client, "find_direct_trips", { from_code: 20740, to_code: 640, date: SCENARIOS.date, from_time: "07:00", to_time: "09:00" });
+    expect(data.total_trips).toBe(11);
+    expect(data.fastest.route_short_name).toBe("490");
+    const same = await client.callTool({ name: "find_direct_trips", arguments: { from_code: 640, to_code: 640 } });
+    expect(same.isError).toBe(true);
+    const missing = await client.callTool({ name: "find_direct_trips", arguments: { from_code: 640 } });
+    expect(missing.isError).toBe(true);
   });
 
   it("returns isError: true for invalid get_stop_schedule windows", async () => {

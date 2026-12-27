@@ -97,5 +97,17 @@ export const SCENARIOS = {
       name: "get_stop_schedule_default_window_include_drop_off_only",
       run: (c) => c.getStopSchedule({ code: 20740, include_drop_off_only: true }),
     },
+    {
+      name: "find_direct_trips_savidor_to_hemed",
+      run: (c) => c.findDirectTrips({ from_code: 20740, to_code: 640, date: "2026-12-17", from_time: "07:00", to_time: "09:00" }),
+    },
+    {
+      name: "find_direct_trips_hemed_to_savidor_reverse",
+      run: (c) => c.findDirectTrips({ from_code: 640, to_code: 20740, date: "2026-12-17", from_time: "07:00", to_time: "09:00" }),
+    },
+    {
+      name: "find_direct_trips_savidor_to_kibbutz_galuyot_no_alighting",
+      run: (c) => c.findDirectTrips({ from_code: 20740, to_code: 25069, date: "2026-12-17", from_time: "07:00", to_time: "09:00" }),
+    },
   ],
 };

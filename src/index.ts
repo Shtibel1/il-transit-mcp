@@ -42,6 +42,8 @@ export {
   computeScheduleSummary,
   computeVehicleSummary,
 } from "./lib/analytics.js";
+export { joinDirectTrips } from "./lib/trips.js";
+export type { DirectTripItem, DirectTripLineSummary, DirectTripJoin } from "./lib/trips.js";
 export { TtlCache } from "./lib/cache.js";
 export { createServer } from "./server.js";
 export { startHttpServer, parseAllowedOrigins, DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, MCP_PATH } from "./http.js";

@@ -25,6 +25,7 @@ import {
   walkMinutes,
   type BoundingBox,
 } from "./geo.js";
+import { joinDirectTrips, type DirectTripItem, type DirectTripLineSummary } from "./trips.js";
 
 export { VERSION };
 export const DEFAULT_BASE_URL = "https://open-bus-stride-api.hasadna.org.il";
@@ -1205,6 +1206,129 @@ export class StrideClient {
         (a, b) => b.departures - a.departures || (a.route_short_name ?? "").localeCompare(b.route_short_name ?? ""),
       ),
       departures: out,
+    };
+  }
+
+  /**
+   * Direct (no-transfer) trips from one stop code to another: rides that board at from_code inside a
+   * bounded Israel-time window and later stop at to_code where alighting is allowed.
+   * Two /gtfs_ride_stops/list queries (origin window, destination window extended by max_travel_minutes)
+   * joined on gtfs_ride_id with stop_sequence ordering.
+   */
+  async findDirectTrips(options: {
+    from_code: number;
+    to_code: number;
+    date?: string;
+    from_time?: string;
+    to_time?: string;
+    hours?: number;
+    max_travel_minutes?: number;
+    limit?: number;
+  }): Promise<{
+    date: string;
+    from: { code: number; name: string | null; city: string | null };
+    to: { code: number; name: string | null; city: string | null };
+    window: {
+      from_time: string;
+      to_time: string;
+      duration_minutes: number;
+      from_israel_time: string | null;
+      to_israel_time: string | null;
+      max_travel_minutes: number;
+    };
+    total_trips: number;
+    total_returned: number;
+    truncated: boolean;
+    excluded_no_boarding: number;
+    excluded_no_alighting: number;
+    wrong_direction: number;
+    excluded_too_long: number;
+    fastest: DirectTripItem | null;
+    lines: DirectTripLineSummary[];
+    trips: DirectTripItem[];
+    note?: string;
+  }> {
+    const { from_code, to_code } = options;
+    if (!Number.isInteger(from_code) || from_code <= 0 || !Number.isInteger(to_code) || to_code <= 0) {
+      throw new Error("from_code and to_code must be positive integer stop codes (מק\"ט תחנה).");
+    }
+    if (from_code === to_code) throw new Error("from_code and to_code are the same stop.");
+    const date = options.date ? assertDate(options.date, "date") : this.defaultDate;
+    const limit = Math.min(Math.max(Math.floor(options.limit ?? 50), 1), 200);
+    const maxTravel = Math.min(Math.max(Math.floor(options.max_travel_minutes ?? 180), 10), 360);
+    const win = resolveTimeWindow(date, { from_time: options.from_time, to_time: options.to_time, hours: options.hours });
+    const fromMs = Date.parse(win.from_utc);
+    const toMs = Date.parse(win.to_utc);
+    const destTo = new Date(toMs + maxTravel * 60_000).toISOString();
+
+    const [originVisits, destinationVisits] = await Promise.all([
+      this.request<RawRideStop[]>("/gtfs_ride_stops/list", {
+        gtfs_stop__code: from_code,
+        arrival_time_from: win.from_utc,
+        arrival_time_to: win.to_utc,
+        limit: 5000,
+        order_by: "arrival_time asc",
+      }),
+      this.request<RawRideStop[]>("/gtfs_ride_stops/list", {
+        gtfs_stop__code: to_code,
+        arrival_time_from: win.from_utc,
+        arrival_time_to: destTo,
+        limit: 5000,
+        order_by: "arrival_time asc",
+      }),
+    ]);
+
+    const joined = joinDirectTrips(originVisits, destinationVisits, { fromMs, toMs, maxTravelMinutes: maxTravel });
+    const withTravel = joined.trips;
+    let fastest: DirectTripItem | null = null;
+    for (const t of withTravel) {
+      if (t.travel_minutes !== null && (!fastest || t.travel_minutes < fastest.travel_minutes!)) fastest = t;
+    }
+    const stopInfo = (code: number, rows: RawRideStop[]) => ({
+      code,
+      name: rows[0]?.gtfs_stop__name ?? null,
+      city: rows[0]?.gtfs_stop__city ?? null,
+    });
+
+    let note: string | undefined;
+    if (originVisits.length === 0) {
+      note = `No scheduled visits at stop ${from_code} in this window. Check the code with search_stops or widen the window.`;
+    } else if (joined.trips.length === 0) {
+      const restricted = joined.excluded_no_boarding + joined.excluded_no_alighting;
+      if (restricted > 0) {
+        note = `${restricted} ride(s) pass both stops but do not allow boarding at the origin (${joined.excluded_no_boarding}) or alighting at the destination (${joined.excluded_no_alighting}), typical of intercity express lines inside a city.`;
+      } else if (joined.wrong_direction > 0) {
+        note = `${joined.wrong_direction} ride(s) serve both stops but in the opposite direction: swap from_code and to_code or use the stop across the street.`;
+      } else if (joined.excluded_too_long > 0) {
+        note = `${joined.excluded_too_long} direct ride(s) exceed max_travel_minutes=${maxTravel}.`;
+      } else {
+        note = "No direct ride connects these stops in this window; a transfer is needed (try find_nearby_stops around each end).";
+      }
+    }
+
+    return {
+      date,
+      from: stopInfo(from_code, originVisits),
+      to: stopInfo(to_code, destinationVisits),
+      window: {
+        from_time: win.from_time,
+        to_time: win.to_time,
+        duration_minutes: win.duration_minutes,
+        from_israel_time: formatIsraelTime(win.from_utc),
+        to_israel_time: formatIsraelTime(win.to_utc),
+        max_travel_minutes: maxTravel,
+      },
+      total_trips: withTravel.length,
+      total_returned: Math.min(withTravel.length, limit),
+      truncated: withTravel.length > limit,
+      excluded_no_boarding: joined.excluded_no_boarding,
+      excluded_no_alighting: joined.excluded_no_alighting,
+      wrong_direction: joined.wrong_direction,
+      excluded_too_long: joined.excluded_too_long,
+      fastest,
+      lines: joined.lines,
+      trips: withTravel.slice(0, limit),
+      ...(note ? { note } : {}),
     };
   }
 }

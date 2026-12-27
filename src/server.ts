@@ -294,6 +294,35 @@ export function createServer(options: StrideClientOptions | StrideClient = {}): 
     }) => stride.getStopSchedule(a)),
   );
 
+  server.registerTool(
+    "find_direct_trips",
+    {
+      title: "Find direct trips between two stops",
+      description:
+        "Find direct (no-transfer) scheduled rides from one stop to another, by 5-digit stop codes, departing the origin inside a bounded Israel-time window on a date (from_time default 06:00, to_time or hours default 2, max 6). Joins the day's GTFS stop visits on ride id and stop_sequence so only rides that reach to_code after from_code count, skips visits where boarding (pickup_type=1) or alighting (drop_off_type=1) is not allowed, and drops rides longer than max_travel_minutes (default 180). Returns trips sorted by departure with Israel-time departure/arrival, travel_minutes and stops_travelled, the fastest trip, a per-line summary (trips, first/last departure, min/median travel time), and counts of rides excluded for boarding, alighting or opposite direction. Find stop codes with search_stops or find_nearby_stops.",
+      inputSchema: {
+        from_code: positiveInt.describe("Origin 5-digit MOT stop code (מק\"ט תחנה), e.g. 20740 for Tel Aviv Savidor platforms B"),
+        to_code: positiveInt.describe("Destination 5-digit MOT stop code, e.g. 640 for Hemed interchange"),
+        date: isoDate,
+        from_time: z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Expected HH:MM (24h)").optional().describe("Earliest departure from the origin, Israel time HH:MM (default 06:00)"),
+        to_time: z.string().trim().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Expected HH:MM (24h)").optional().describe("Latest departure from the origin, Israel time HH:MM (a value <= from_time means the next day). Mutually exclusive with hours"),
+        hours: z.number().positive().max(6).optional().describe("Departure window length in hours from from_time (default 2, max 6)"),
+        max_travel_minutes: z.number().int().min(10).max(360).optional().describe("Ignore rides that take longer than this (default 180, 10–360)"),
+        limit: z.number().int().min(1).max(200).optional().describe("Max trips to return (default 50, max 200)"),
+      },
+    },
+    safe((a: {
+      from_code: number;
+      to_code: number;
+      date?: string;
+      from_time?: string;
+      to_time?: string;
+      hours?: number;
+      max_travel_minutes?: number;
+      limit?: number;
+    }) => stride.findDirectTrips(a)),
+  );
+
   // 2 MCP Resources
   server.registerResource(
     "operators",
